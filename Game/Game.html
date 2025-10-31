@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Te Wai-o-Tane: Kaitiaki Waterways Game</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .custom-header {
+      background: #f1ca9d;
+      border-bottom: 1px solid #ddd;
+      position: relative;
+      top: 0;
+      left: 0;
+      padding: 5px 20px;
+      height: 72px;
+      width: 100%;
+      z-index: 9999;
+    }
+    .navbar-brand img{
+      display: block;
+      margin-top: -10px;
+  }
+    .custom-header .nav-link {
+      color: #333;
+      font-weight: 500;
+    }
+    .custom-header .nav-link:hover {
+      color: #007bff;
+    }
+    body { background: #d0e7fa; font-family: 'Segoe UI', sans-serif; margin: 0; }
+    #game-container { display: flex; flex-direction: row; gap: 40px; justify-content: center; align-items: flex-start; margin-top: 30px; }
+    #game-ui { width: 320px; }
+    #instructions { margin-bottom: 24px; background: #eef6fa; border-radius: 8px; padding: 14px; border: 1px solid #b0cdf2; }
+    canvas { border: 4px solid #2a5f67; border-radius: 12px; background: #7cc8ec; }
+    #controls { margin-bottom: 16px; }
+    #scoreboard { font-size: 1.2em; margin-bottom: 12px; font-weight: 600;}
+    #end-message { color: #155d27; font-size: 1.3em; font-weight: bold; margin-top: 10px; }
+    button, select { font-size: 1em; margin-right: 8px; }
+    #copyright { margin-top: 2em; color: #6b868e; font-size: 0.95em; }
+  </style>
+</head>
+<body>
+  <header>
+      <nav class="navbar fixed-top custom-header">
+          <div class="container d-flex justify-content-between align-items-center">
+              <a href="#" class="navbar-brand">
+                  <img src="/Image/Te Wai-o-Tane Project.png" alt="Logo" height="72">
+               </a>
+               <ul class="navbar-nav d-flex flex-row gap-4">
+                   <li class="nav-item"><a href="/Landing/index.html" class="nav-link active">Home</a></li>
+                   <li class="nav-item"><a href="/Booking/booking.html" class="nav-link">Book</a></li>
+                   <li class="nav-item"><a href="/Game/Game.html" class="nav-link">Game</a></li>
+                   <li class="nav-item"><a href="/Document/Document.pdf" target="_blank" class="nav-link">PDF</a></li>
+              </ul>
+          </div>
+      </nav>
+  </header>
+  <div id="game-container">
+    <div id="game-ui">
+      <div id="instructions">
+        <h3>Instructions</h3>
+        <ul>
+          <li>Use <b>Arrow keys</b> or <b>WASD</b> to move your waka.</li>
+          <li>Press <b>Spacebar</b> to collect pollution (floating semi-circles) when you are close.</li>
+          <li>Collect as much pollution as you can before time runs out!</li>
+          <li>Each collection gives 1 point and plays a happy sound.</li>
+          <li>Missing a collection plays an unhappy sound.</li>
+        </ul>
+        <b>Respect and care for the awa and moana.<br>Wai is a taonga for everyone!</b>
+      </div>
+      <div id="controls">
+        <label>Game Time:
+          <select id="time-select">
+            <option value="60" selected>60 seconds</option>
+            <option value="30">30 seconds</option>
+          </select>
+        </label>
+        <button id="start-btn">Start Game</button>
+        <button id="restart-btn" disabled>Restart</button>
+      </div>
+      <div id="scoreboard">
+        Time: <span id="timer">60</span>s<br>
+        Score: <span id="score">0</span>
+      </div>
+      <div id="end-message"></div>
+      <div id="copyright">
+        &copy; 2025 Te Wai-o-Tane. <br>
+        Placeholder game art &amp; sounds, please use assets appropriate for your kaupapa.
+      </div>
+    </div>
+    <canvas id="game-canvas" width="700" height="350"></canvas>
+  </div>
+
+  <!-- Audio - please replace these with your own royalty-free or licensed sounds! -->
+  <audio id="snd-start" src="/Sound/Start.mp3"></audio>
+  <audio id="snd-collect" src="/Sound/Collect.mp3"></audio>
+  <audio id="snd-fail" src="/Sound/Misses Garbage.mp3"></audio>
+  <audio id="snd-end" src="/Sound/TimeEnds.mp3"></audio>
+  <audio id="snd-bg" src="/Sound/BackGround Music.mp3" loop></audio>
+
+  <script>
+    // --- Game Constants ---
+    const CANVAS_W = 700, CANVAS_H = 350;
+    const PLAYER_SPEED = 4;
+    const PLAYER_SIZE = 56;
+    const POLLUTION_RADIUS = 24;
+    const POLLUTION_SPEED = 2.5;
+    const POLLUTION_COUNT = 4;
+    const POLLUTION_BOB = 4;
+    const POLLUTION_BOB_SPEED = 0.045;
+    const SPRITE_FRAME_COUNT = 4;
+    const SPRITE_FRAME_TIME = 120;
+    const COLLIDE_DISTANCE = 38;
+
+    // --- Game State ---
+    let canvas, ctx;
+    let gameRunning = false;
+    let timer = 60;
+    let score = 0;
+    let pollution = [];
+    let keys = {};
+    let player = {
+      x: 80, y: CANVAS_H / 2 - PLAYER_SIZE / 2,
+      dir: 'right', // 'left', 'right', 'up', 'down'
+      vx: 0, vy: 0,
+      frame: 0, frameTick: 0,
+      spriteFlip: false
+    };
+    let timeLeft = 60, gameTimerId = null, frameId = null;
+
+    // --- Sounds ---
+    const sounds = {
+      start: document.getElementById('snd-start'),
+      collect: document.getElementById('snd-collect'),
+      fail: document.getElementById('snd-fail'),
+      end: document.getElementById('snd-end'),
+      bg: document.getElementById('snd-bg')
+    };
+
+    // --- Polished Raft Drawing (as in sample image) ---
+    function drawPlayer(x, y, dir, frame) {
+      ctx.save();
+      ctx.translate(x + PLAYER_SIZE/2, y + PLAYER_SIZE/2);
+
+      // Flip for left direction
+      if (dir === 'left') ctx.scale(-1, 1);
+
+      // 1. Draw Raft (polished)
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-48, 18);                // Bow top
+      ctx.lineTo(48, 18);                 // Stern top
+      ctx.bezierCurveTo(54, 24, 44, 32, 38, 36);    // Stern curve down
+      ctx.lineTo(-38, 36);                // Bottom to bow
+      ctx.bezierCurveTo(-44, 32, -54, 24, -48, 18); // Bow curve up
+      ctx.closePath();
+
+      // Hull gradient
+      let hullGrad = ctx.createLinearGradient(0, 18, 0, 36);
+      hullGrad.addColorStop(0, '#a05a2c');
+      hullGrad.addColorStop(0.45, '#7a3713');
+      hullGrad.addColorStop(1, '#43210e');
+      ctx.fillStyle = hullGrad;
+      ctx.fill();
+
+      // Hull highlight
+      ctx.beginPath();
+      ctx.moveTo(-44, 20);
+      ctx.lineTo(44, 20);
+      ctx.bezierCurveTo(47, 23, 42, 29, 35, 32);
+      ctx.lineTo(-35, 32);
+      ctx.bezierCurveTo(-42, 29, -47, 23, -44, 20);
+      ctx.closePath();
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+
+      // Little white mark/logo at stern
+      ctx.beginPath();
+      ctx.arc(42, 32, 4, 0, Math.PI*2, false);
+      ctx.fillStyle = "#fff";
+      ctx.globalAlpha = 0.75;
+      ctx.fill();
+      ctx.globalAlpha = 1.0;
+      ctx.restore();
+
+      // 2. Paddle (animated, both sides)
+      ctx.save();
+      let paddleAngle = Math.sin(performance.now()/170 + frame) * 0.35 + (dir === 'up' ? -0.6 : dir === 'down' ? 0.6 : 0);
+
+      // Left paddle
+      ctx.save();
+      ctx.rotate(paddleAngle + 0.2);
+      ctx.fillStyle = '#473116';
+      ctx.fillRect(-40, 2, 32, 4);
+      ctx.beginPath();
+      ctx.ellipse(-44, 5, 4, 10, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = "#962d16";
+      ctx.fill();
+      ctx.restore();
+
+      // Right paddle
+      ctx.save();
+      ctx.rotate(-paddleAngle - 0.2);
+      ctx.fillStyle = '#473116';
+      ctx.fillRect(8, 2, 32, 4);
+      ctx.beginPath();
+      ctx.ellipse(44, 5, 4, 10, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = "#962d16";
+      ctx.fill();
+      ctx.restore();
+
+      ctx.restore();
+
+      // 3. Body (hooded figure)
+      // Torso
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 13, 16, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#215a36";
+      ctx.fill();
+
+      // Hood
+      ctx.beginPath();
+      ctx.arc(0, -7, 13.3, Math.PI*1.1, Math.PI*1.9, false);
+      ctx.lineTo(8, 8);
+      ctx.lineTo(-8, 8);
+      ctx.closePath();
+      ctx.fillStyle = "#347d51";
+      ctx.fill();
+
+      // Face
+      ctx.beginPath();
+      ctx.arc(0, -2, 8, 0, 2 * Math.PI);
+      ctx.fillStyle = '#f4dbb8';
+      ctx.fill();
+
+      // Eyes
+      ctx.beginPath();
+      ctx.arc(-3, -4, 1.3, 0, 2 * Math.PI);
+      ctx.arc(3, -4, 1.3, 0, 2 * Math.PI);
+      ctx.fillStyle = '#222';
+      ctx.fill();
+
+      // Simple smile
+      ctx.beginPath();
+      ctx.arc(0, 2, 3.5 + Math.sin(performance.now()/400 + frame)*1.2, 0, Math.PI, false);
+      ctx.strokeStyle = '#a66c2d';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // --- Pollution Object ---
+    function createPollution() {
+      const col = ["#ff1e56","#34e7e4","#fff200","#1ecf4f","#ff9900","#ffffff","#00aaff"];
+      return {
+        x: CANVAS_W + Math.random() * 120,
+        y: 40 + Math.random() * (CANVAS_H - 80),
+        color: col[Math.floor(Math.random() * col.length)],
+        r: POLLUTION_RADIUS,
+        bobPhase: Math.random() * Math.PI * 2,
+        speed: POLLUTION_SPEED + Math.random() * 0.8,
+        collected: false,
+      };
+    }
+
+    // --- Game Loop ---
+    function gameLoop() {
+      ctx.clearRect(0,0, CANVAS_W, CANVAS_H);
+      drawBackground();
+      // Draw and update pollution
+      for (let p of pollution) {
+        // Animate bobbing and growth
+        let bob = Math.sin(performance.now()*POLLUTION_BOB_SPEED + p.bobPhase) * POLLUTION_BOB;
+        let rad = p.r + bob;
+        p.x -= p.speed;
+        // Draw semi-circle, flat on water
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, Math.PI, 0, false);
+        ctx.closePath();
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // If out of bounds, reset
+        if (p.x + rad < 0) {
+          Object.assign(p, createPollution());
+        }
+      }
+      // Player movement
+      updatePlayer();
+      drawPlayer(player.x, player.y, player.dir, player.frame);
+      // Draw UI overlays
+      drawOverlay();
+      frameId = requestAnimationFrame(gameLoop);
+    }
+
+    // --- Background ---
+    function drawBackground() {
+      // Draw pixel-art water with sky
+      ctx.save();
+      // Sky
+      let grad = ctx.createLinearGradient(0,0,0,170);
+      grad.addColorStop(0,"#c6e6fa");
+      grad.addColorStop(0.6,"#93d1f8");
+      grad.addColorStop(1,"#7cc8ec");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0,0,CANVAS_W,170);
+      // Water (simple pixel waves)
+      for (let y=170; y<CANVAS_H; y+=16) {
+        for (let x=0; x<CANVAS_W; x+=32) {
+          ctx.fillStyle = (x+y)%48===0?"#b2e1fa":(y%32===0?"#236b9a":"#7cc8ec");
+          ctx.globalAlpha = 0.6;
+          ctx.fillRect(x, y, 32, 10);
+        }
+      }
+      ctx.globalAlpha = 1.0;
+      ctx.restore();
+    }
+
+    // --- Overlay ---
+    function drawOverlay() {
+      ctx.save();
+      ctx.font = "18px Arial";
+      ctx.fillStyle = "#0c2740";
+      ctx.fillText(`Time: ${timeLeft}s`, 12, 24);
+      ctx.fillText(`Score: ${score}`, 12, 48);
+      ctx.restore();
+    }
+
+    // --- Player Movement and Animation ---
+    function updatePlayer() {
+      let moved = false;
+      let vx = 0, vy = 0;
+      if (keys['ArrowUp'] || keys['w']) { vy -= PLAYER_SPEED; player.dir = 'up'; moved = true; }
+      if (keys['ArrowDown'] || keys['s']) { vy += PLAYER_SPEED; player.dir = 'down'; moved = true; }
+      if (keys['ArrowLeft'] || keys['a']) { vx -= PLAYER_SPEED; player.dir = 'left'; moved = true; }
+      if (keys['ArrowRight'] || keys['d']) { vx += PLAYER_SPEED; player.dir = 'right'; moved = true; }
+      player.x += vx; player.y += vy;
+      // Clamp to canvas
+      player.x = Math.max(0, Math.min(CANVAS_W - PLAYER_SIZE, player.x));
+      player.y = Math.max(0, Math.min(CANVAS_H - PLAYER_SIZE, player.y));
+      // Animation
+      if (moved) {
+        player.frameTick++;
+        if (player.frameTick > SPRITE_FRAME_TIME) {
+          player.frame = (player.frame + 1) % SPRITE_FRAME_COUNT;
+          player.frameTick = 0;
+        }
+      } else {
+        player.frame = 0; player.frameTick = 0;
+      }
+    }
+
+    // --- Collect Action ---
+    function tryCollect() {
+      let found = false;
+      for (let p of pollution) {
+        let dx = (player.x + PLAYER_SIZE/2) - p.x;
+        let dy = (player.y + PLAYER_SIZE/2) - p.y;
+        if (!p.collected && Math.sqrt(dx*dx+dy*dy) < COLLIDE_DISTANCE + p.r) {
+          p.collected = true;
+          score++;
+          updateScore();
+          playSound('collect');
+          // Reset this pollution
+          Object.assign(p, createPollution());
+          found = true;
+          break;
+        }
+      }
+      if (!found) playSound('fail');
+    }
+
+    // --- UI Updates ---
+    function updateTimer() {
+      document.getElementById('timer').textContent = timeLeft;
+    }
+    function updateScore() {
+      document.getElementById('score').textContent = score;
+    }
+    function showEndMessage(msg) {
+      document.getElementById('end-message').textContent = msg;
+    }
+
+    // --- Sound ---
+    function playSound(name) {
+      if (sounds[name]) {
+        try { sounds[name].currentTime = 0; sounds[name].play(); } catch(e){}
+      }
+    }
+
+    // --- Game Controls ---
+    function startGame() {
+      // Get duration
+      let sel = document.getElementById('time-select');
+      let duration = parseInt(sel.value, 10);
+      timeLeft = duration;
+      timer = duration;
+      score = 0;
+      pollution = [];
+      for (let i=0; i<POLLUTION_COUNT; i++) pollution.push(createPollution());
+      player.x = 80; player.y = CANVAS_H/2 - PLAYER_SIZE/2; player.dir = 'right'; player.frame = 0; player.frameTick = 0;
+      keys = {};
+      gameRunning = true;
+      updateScore();
+      updateTimer();
+      document.getElementById('end-message').textContent = '';
+      document.getElementById('restart-btn').disabled = false;
+      document.getElementById('start-btn').disabled = true;
+      playSound('start');
+      playBgMusic(true);
+      // Start timer
+      if (gameTimerId) clearInterval(gameTimerId);
+      gameTimerId = setInterval(() => {
+        if (!gameRunning) return;
+        timeLeft--;
+        updateTimer();
+        if (timeLeft <= 0) endGame();
+      }, 1000);
+      // Start game loop
+      if (frameId) cancelAnimationFrame(frameId);
+      frameId = requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      gameRunning = false;
+      showEndMessage(`Ka pai! Game over. You scored ${score} point${score!==1?'s':''}.`);
+      playSound('end');
+      playBgMusic(false);
+      document.getElementById('start-btn').disabled = false;
+      document.getElementById('restart-btn').disabled = true;
+      if (gameTimerId) clearInterval(gameTimerId);
+      if (frameId) cancelAnimationFrame(frameId);
+    }
+
+    function restartGame() {
+      startGame();
+    }
+
+    function playBgMusic(on) {
+      if (on) {
+        try { sounds.bg.currentTime = 0; sounds.bg.volume = 0.45; sounds.bg.play(); } catch(e){}
+      } else {
+        try { sounds.bg.pause(); } catch(e){}
+      }
+    }
+
+    // --- Event Listeners ---
+    document.addEventListener('DOMContentLoaded', ()=>{
+      canvas = document.getElementById('game-canvas');
+      ctx = canvas.getContext('2d');
+      // Buttons
+      document.getElementById('start-btn').addEventListener('click', () => {
+        try {
+          sounds.start.play();
+          sounds.bg.play();
+        } catch(e) {
+          console.log("Audio blocked:", e);
+       }
+        startGame();
+      });
+      document.getElementById('restart-btn').addEventListener('click', restartGame);
+      // Key events
+      window.addEventListener('keydown', e => {
+        if (!gameRunning) return;
+        keys[e.key] = true;
+        // Only prevent default if in game
+        if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ',"w","a","s","d"].includes(e.key)) e.preventDefault();
+        if (e.key === " " || e.code === "Space") tryCollect();
+      });
+      window.addEventListener('keyup', e => { keys[e.key] = false; });
+      // Changing time resets game
+      document.getElementById('time-select').addEventListener('change', ()=>{
+        document.getElementById('timer').textContent = document.getElementById('time-select').value;
+      });
+      // Initial UI
+      updateScore();
+      updateTimer();
+      showEndMessage('Press Start to begin!');
+      drawBackground();
+      drawPlayer(player.x, player.y, player.dir, 0);
+    });
+
+  </script>
+</body>
+</html>

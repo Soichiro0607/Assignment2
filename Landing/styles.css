@@ -1,0 +1,85 @@
+.custom-header {
+  background: #f1ca9d;
+  padding: 5px 20px;
+  border-bottom: 1px solid #ddd;
+  z-index: 999;
+  height: 72px;
+}
+
+.navbar-brand img{
+  display: block;
+  margin-top: -10px;
+}
+
+body {
+  padding-top: 72px;
+}
+
+.side-section,.side-section2 .hero-2{
+  height: 500px;
+}
+
+.side-container {
+  height: 100%;
+  background: url("/Image/canou.png") center/cover no-repeat; 
+  border-radius: 8px;
+  border-left: 5px solid #fff;  
+  border-right: 5px solid #fff; 
+  overflow: hidden;
+  position: relative;
+}
+
+.side-image-box {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.custom-header .nav-link {
+  color: #333;
+  font-weight: 500;
+}
+
+.custom-header .nav-link:hover {
+  color: #007bff;
+}
+
+.hero-2 {
+  overflow: hidden;
+}
+
+.hero-2 img{
+  height: 100%;
+  object-fit: cover;
+}
+.hero-2-text {
+  max-width: 45%; 
+  text-shadow: 0 2px 6px rgba(0,0,0,0.4); 
+}
+
+@media (max-width: 768px) {
+  .hero-2-text {
+    max-width: 80%;
+    font-size: 90%;
+  }
+}
+
+footer {
+  width: 100%;
+  height: 70px;
+  background-color: #292b2e; 
+  color: #fbfafa;
+  font-size: 0.9rem;
+}
+
+footer .footer-link {
+  color: #333;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+footer .footer-link:hover {
+  text-decoration: underline;
+  color: #007bff; 
+}
